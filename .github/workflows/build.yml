@@ -1,3 +1,4 @@
+
 name: ULTRON APK Build
 
 on:
@@ -21,57 +22,56 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Find and Extract ULTRON
+      - name: Extract ULTRON Project
         shell: bash
         run: |
-          ZIP_FILE=$(find . -maxdepth 2 -type f -iname 'ULTRON_Android_Project.zip' -print -quit)
-
-          if [ -z "$ZIP_FILE" ]; then
-            ZIP_FILE=$(find . -maxdepth 2 -type f -iname '*.zip' -print -quit)
-          fi
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: ZIP file not found"
-            exit 1
-          fi
-
-          echo "ZIP found: $ZIP_FILE"
           mkdir -p project
-          unzip -o "$ZIP_FILE" -d project
+          unzip -o ULTRON_Starter.zip -d project
 
-          PROJECT_DIR=$(find project -name settings.gradle -print -quit | xargs -r dirname)
+          PROJECT_DIR=$(find project -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit | xargs dirname)
 
           if [ -z "$PROJECT_DIR" ]; then
-            echo "ERROR: settings.gradle not found"
-            find project -maxdepth 4 -type f
+            echo "Project not found"
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Project found: $PROJECT_DIR"
 
-      - name: Check Android SDK
+      - name: Fix JVM Target
         shell: bash
         run: |
-          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          FILE="$PROJECT_DIR/app/build.gradle"
 
-          echo "Android SDK: $ANDROID_HOME"
-
-          if [ ! -d "$ANDROID_HOME/platforms/android-35" ]; then
-            SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -n 1)
-
-            if [ -z "$SDKMANAGER" ]; then
-              echo "ERROR: SDK Manager not found"
-              exit 1
-            fi
-
-            yes | "$SDKMANAGER" --licenses || true
-            "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
+          if [ ! -f "$FILE" ]; then
+            echo "Gradle file not found"
+            find "$PROJECT_DIR" -name build.gradle -o -name build.gradle.kts
+            exit 1
           fi
 
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "Before fixing:"
+          cat "$FILE"
+
+          sed -i "s/JavaVersion.VERSION_1_8/JavaVersion.VERSION_17/g" "$FILE"
+          sed -i "s/JavaVersion.VERSION_1.8/JavaVersion.VERSION_17/g" "$FILE"
+          sed -i "s/jvmTarget *= *['\"]1.8['\"]/jvmTarget = '17'/g" "$FILE"
+
+          if ! grep -q 'compileOptions' "$FILE"; then
+            cat >> "$FILE" <<'EOF'
+
+          android {
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = '17'
+              }
+          }
+          EOF
+          fi
+
+          echo "After fixing:"
+          cat "$FILE"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -79,8 +79,7 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build ULTRON APK
-        run: |
-          gradle -p "$PROJECT_DIR" assembleDebug
+        run: gradle -p "$PROJECT_DIR" assembleDebug
 
       - name: Upload ULTRON APK
         uses: actions/upload-artifact@v4
