@@ -1,32 +1,68 @@
-plugins {
-    id 'com.android.application'
-    id 'org.jetbrains.kotlin.android'
-}
+name: ULTRON APK Build
 
-android {
-    namespace 'com.nexora.ultron'
-    compileSdk 35
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '**.zip'
+      - '.github/workflows/build.yml'
 
-    defaultConfig {
-        applicationId 'com.nexora.ultron'
-        minSdk 23
-        targetSdk 35
-        versionCode 1
-        versionName '1.0'
-    }
+jobs:
+  build:
+    runs-on: ubuntu-latest
 
-    compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
-    }
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-    kotlinOptions {
-        jvmTarget = '17'
-    }
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
 
-    buildTypes {
-        release {
-            minifyEnabled false
-        }
-    }
-}
+      - name: Extract ULTRON Project
+        run: |
+          mkdir -p project
+          unzip -o ULTRON_Starter.zip -d project
+          PROJECT_DIR=$(find project -name settings.gradle -o -name settings.gradle.kts | head -n 1 | xargs dirname)
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Fix Java and Kotlin Targets
+        run: |
+          FILE="$PROJECT_DIR/app/build.gradle"
+          if [ ! -f "$FILE" ]; then
+            echo "app/build.gradle not found"
+            exit 1
+          fi
+
+          sed -i '/compileOptions {/,/}/d' "$FILE"
+          sed -i '/kotlinOptions {/,/}/d' "$FILE"
+
+          cat >> "$FILE" <<'EOF'
+
+          android {
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = '17'
+              }
+          }
+          EOF
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build ULTRON APK
+        run: gradle -p "$PROJECT_DIR" assembleDebug
+
+      - name: Upload ULTRON APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ULTRON-APK
+          path: project/**/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
