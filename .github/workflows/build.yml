@@ -23,42 +23,54 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Locate and Extract ULTRON project
+      - name: Find and Extract ULTRON
+        shell: bash
         run: |
-          ZIP_FILE=$(find . -type f -name '*.zip' | head -n 1)
+          echo "Checking repository files..."
+          ls -lah
+
+          ZIP_FILE=$(find . -type f -iname '*.zip' | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: Project ZIP not found"
+            echo "ERROR: ZIP file not found"
             exit 1
           fi
+
+          echo "ZIP found: $ZIP_FILE"
 
           mkdir -p project
           unzip -o "$ZIP_FILE" -d project
 
-          PROJECT_DIR=$(find project -name settings.gradle -printf '%h\n' | head -n 1)
+          echo "Searching for Android project..."
+          PROJECT_DIR=$(find project -name settings.gradle -print -quit | xargs -r dirname)
 
           if [ -z "$PROJECT_DIR" ]; then
             echo "ERROR: settings.gradle not found"
-            find project -maxdepth 4 -type f
+            find project -maxdepth 5 -type f
             exit 1
           fi
 
+          echo "Project found: $PROJECT_DIR"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Project found at: $PROJECT_DIR"
 
-           - name: Setup Android SDK
-           uses: android-actions/setup-android@v3
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          yes | sdkmanager --licenses || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Build APK
+      - name: Build ULTRON APK
         run: |
           gradle -p "$PROJECT_DIR" assembleDebug
 
-      - name: Upload APK
+      - name: Upload ULTRON APK
         uses: actions/upload-artifact@v4
         with:
           name: ULTRON-APK
